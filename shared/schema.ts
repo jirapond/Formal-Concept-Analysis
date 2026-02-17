@@ -57,6 +57,16 @@ export interface FormalConcept {
   level: number;
 }
 
+export interface Implication {
+  id: number;
+  premise: string[];
+  conclusion: string[];
+  premiseIndices: number[];
+  conclusionIndices: number[];
+  support: number;
+  supportRatio: number;
+}
+
 export interface ExcelParseResult {
   objects: string[];
   attributes: string[];

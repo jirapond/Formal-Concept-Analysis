@@ -1,4 +1,4 @@
-import { ContextData, FormalConcept } from "@shared/schema";
+import { ContextData, FormalConcept, Implication } from "@shared/schema";
 
 function isSubset(a: number[], b: number[]): boolean {
   if (a.length > b.length) return false;
@@ -226,4 +226,95 @@ export function computeConcepts(data: ContextData): FormalConcept[] {
   roots.forEach(root => calculateLevel(root.id, 0));
 
   return concepts;
+}
+
+function closureOfAttributes(
+  attrIndices: number[],
+  matrix: boolean[][],
+  objectCount: number,
+  attributeCount: number
+): number[] {
+  const extent = getExtent(attrIndices, matrix, objectCount);
+  return getIntent(extent, matrix, attributeCount);
+}
+
+export function computeImplications(data: ContextData): Implication[] {
+  const { objects, attributes, matrix } = data;
+  const n = attributes.length;
+  const m = objects.length;
+  const implications: Implication[] = [];
+  const maxImplications = 5000;
+
+  const closureCache = new Map<string, number[]>();
+
+  function getClosure(indices: number[]): number[] {
+    const key = indices.join(",");
+    if (closureCache.has(key)) return closureCache.get(key)!;
+    const result = closureOfAttributes(indices, matrix, m, n);
+    closureCache.set(key, result);
+    return result;
+  }
+
+  function getSupport(indices: number[]): number {
+    return getExtent(indices, matrix, m).length;
+  }
+
+  for (let i = 0; i < n && implications.length < maxImplications; i++) {
+    const closure = getClosure([i]);
+    if (closure.length > 1) {
+      const conclusion = closure.filter(x => x !== i);
+      const support = getSupport(closure);
+      implications.push({
+        id: implications.length,
+        premise: [attributes[i]],
+        conclusion: conclusion.map(j => attributes[j]),
+        premiseIndices: [i],
+        conclusionIndices: conclusion,
+        support,
+        supportRatio: m > 0 ? support / m : 0,
+      });
+    }
+  }
+
+  if (n <= 100) {
+    for (let i = 0; i < n && implications.length < maxImplications; i++) {
+      for (let j = i + 1; j < n && implications.length < maxImplications; j++) {
+        const pair = [i, j];
+        const closure = getClosure(pair);
+
+        if (closure.length <= 2) continue;
+
+        const singleClosureI = getClosure([i]);
+        const singleClosureJ = getClosure([j]);
+        const unionSingle = new Set([...singleClosureI, ...singleClosureJ]);
+
+        let hasNew = false;
+        for (let k = 0; k < closure.length; k++) {
+          if (!unionSingle.has(closure[k])) { hasNew = true; break; }
+        }
+        if (!hasNew) continue;
+
+        const conclusion = closure.filter(x => x !== i && x !== j);
+        const support = getSupport(closure);
+        implications.push({
+          id: implications.length,
+          premise: pair.map(x => attributes[x]),
+          conclusion: conclusion.map(x => attributes[x]),
+          premiseIndices: pair,
+          conclusionIndices: conclusion,
+          support,
+          supportRatio: m > 0 ? support / m : 0,
+        });
+      }
+    }
+  }
+
+  implications.sort((a, b) => {
+    if (a.premise.length !== b.premise.length) return a.premise.length - b.premise.length;
+    return b.support - a.support;
+  });
+
+  implications.forEach((impl, i) => impl.id = i);
+
+  return implications;
 }
