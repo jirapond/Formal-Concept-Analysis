@@ -5,7 +5,13 @@ import { api } from "@shared/routes";
 import { z } from "zod";
 import multer from "multer";
 import * as XLSX from "xlsx";
+import * as fs from "fs";
+import * as path from "path";
+import { fileURLToPath } from "url";
 import type { ExcelParseResult, ContextData, MultivalueData, ScalingConfig } from "@shared/schema";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const upload = multer({ 
   storage: multer.memoryStorage(),
@@ -327,6 +333,68 @@ export async function registerRoutes(
         ]
       }
     });
+
+    try {
+      const csvPath = path.join(__dirname, "data", "Green_Consumption_Behavior_2024.csv");
+      if (fs.existsSync(csvPath)) {
+        const csvContent = fs.readFileSync(csvPath, "utf-8");
+        const lines = csvContent.split("\n").filter(l => l.trim());
+        const header = lines[0].split(",");
+
+        const selectedCols = [
+          "Gender", "Income_Level", "Cultural_Eco_Alignment",
+          "Emotional_Guilt_Score", "Emotional_Pride_Score",
+          "Social_Influence_Score", "Green_Knowledge_Level",
+          "Clicks_on_Green_Products", "Previous_Green_Purchases",
+          "Device_Type", "Referral_Source", "Product_Category",
+          "Green_Product_Rating", "Green_Purchase_Made"
+        ];
+        const colIndices = selectedCols.map(c => header.indexOf(c)).filter(i => i >= 0);
+        const attributes = colIndices.map(i => header[i]);
+
+        const sampleSize = 100;
+        const step = Math.max(1, Math.floor((lines.length - 1) / sampleSize));
+        const objects: string[] = [];
+        const values: string[][] = [];
+
+        for (let i = 1; i < lines.length && objects.length < sampleSize; i += step) {
+          const parts = lines[i].split(",");
+          objects.push(parts[0] || `User${i}`);
+          values.push(colIndices.map(j => parts[j] || ""));
+        }
+
+        const multivalueData: MultivalueData = { objects, attributes, values };
+
+        const scalingConfigs: ScalingConfig[] = attributes.map(attr => {
+          const vals = new Set<string>();
+          for (const row of values) {
+            const idx = attributes.indexOf(attr);
+            if (row[idx]) vals.add(row[idx]);
+          }
+          const allNumeric = Array.from(vals).every(v => !isNaN(Number(v)) && v !== "");
+          const uniqueCount = vals.size;
+
+          if (allNumeric && uniqueCount > 10) {
+            return { attribute: attr, method: "range" as const, bins: 5 };
+          } else if (allNumeric && uniqueCount <= 10) {
+            return { attribute: attr, method: "ordinal" as const };
+          } else {
+            return { attribute: attr, method: "nominal" as const };
+          }
+        });
+
+        const binaryData = applyScaling(multivalueData, scalingConfigs);
+
+        await storage.createContext({
+          name: "Green Consumption Behavior 2024",
+          description: "Consumer green purchasing behavior dataset (100 sampled users). Attributes include demographics, psychological scores, and purchase behavior. Scaled from multivalue data.",
+          data: binaryData,
+          multivalueData,
+        });
+      }
+    } catch (err) {
+      console.error("Failed to seed Green Consumption data:", err);
+    }
   }
 
   return httpServer;
