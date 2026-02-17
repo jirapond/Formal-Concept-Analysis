@@ -7,11 +7,7 @@ import multer from "multer";
 import * as XLSX from "xlsx";
 import * as fs from "fs";
 import * as path from "path";
-import { fileURLToPath } from "url";
 import type { ExcelParseResult, ContextData, MultivalueData, ScalingConfig } from "@shared/schema";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 const upload = multer({ 
   storage: multer.memoryStorage(),
@@ -335,7 +331,7 @@ export async function registerRoutes(
     });
 
     try {
-      const csvPath = path.join(__dirname, "data", "Green_Consumption_Behavior_2024.csv");
+      const csvPath = path.join(process.cwd(), "server", "data", "Green_Consumption_Behavior_2024.csv");
       if (fs.existsSync(csvPath)) {
         const csvContent = fs.readFileSync(csvPath, "utf-8");
         const lines = csvContent.split("\n").filter(l => l.trim());
