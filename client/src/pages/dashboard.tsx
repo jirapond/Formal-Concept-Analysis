@@ -1,5 +1,5 @@
 import { Link } from "wouter";
-import { Plus, Table, Network, Trash2, ArrowRight, GitGraph } from "lucide-react";
+import { Plus, Table, Network, Trash2, ArrowRight, GitGraph, FileSpreadsheet } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useContexts, useCreateContext, useDeleteContext } from "@/hooks/use-contexts";
 import { LayoutShell } from "@/components/layout-shell";
@@ -28,12 +28,14 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { ExcelImportDialog } from "@/components/excel-import-dialog";
 
 export default function Dashboard() {
   const { data: contexts, isLoading, error } = useContexts();
   const createMutation = useCreateContext();
   const deleteMutation = useDeleteContext();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isImportOpen, setIsImportOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [newDesc, setNewDesc] = useState("");
   const { toast } = useToast();
@@ -81,6 +83,17 @@ export default function Dashboard() {
           </p>
         </div>
         
+        <div className="flex items-center gap-3 flex-wrap">
+          <Button 
+            size="lg" 
+            variant="outline"
+            onClick={() => setIsImportOpen(true)}
+            data-testid="button-import-excel"
+          >
+            <FileSpreadsheet className="mr-2 h-5 w-5" /> Import Excel
+          </Button>
+          <ExcelImportDialog open={isImportOpen} onOpenChange={setIsImportOpen} />
+
         <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
           <DialogTrigger asChild>
             <Button size="lg" className="shadow-lg shadow-primary/25 hover:shadow-xl hover:shadow-primary/30 transition-all">
@@ -121,6 +134,7 @@ export default function Dashboard() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
 
       {isLoading ? (

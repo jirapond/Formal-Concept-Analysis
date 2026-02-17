@@ -1,24 +1,17 @@
 import { ContextData, FormalConcept } from "@shared/schema";
 
-/**
- * Basic implementation of Concept Analysis algorithms
- */
-
-// Helper: Check if set A is subset of set B (using indices)
 function isSubset(a: number[], b: number[]): boolean {
   if (a.length > b.length) return false;
   const bSet = new Set(b);
   return a.every(val => bSet.has(val));
 }
 
-// Helper: Check if arrays are equal (using indices)
 function areEqual(a: number[], b: number[]): boolean {
   if (a.length !== b.length) return false;
-  return isSubset(a, b);
+  const aSet = new Set(a);
+  return b.every(val => aSet.has(val));
 }
 
-// Compute closure of attributes (Galois connection)
-// Returns the extent (objects) that have all these attributes
 function getExtent(attributeIndices: number[], matrix: boolean[][], objectCount: number): number[] {
   const extent: number[] = [];
   for (let i = 0; i < objectCount; i++) {
@@ -34,16 +27,11 @@ function getExtent(attributeIndices: number[], matrix: boolean[][], objectCount:
   return extent;
 }
 
-// Compute closure of objects (Galois connection)
-// Returns the intent (attributes) common to all these objects
 function getIntent(objectIndices: number[], matrix: boolean[][], attributeCount: number): number[] {
   const intent: number[] = [];
-  // If no objects, intent is all attributes (bottom concept in standard def, top in others depending on orientation)
-  // Usually empty extent -> all attributes
   if (objectIndices.length === 0) {
     return Array.from({ length: attributeCount }, (_, i) => i);
   }
-
   for (let j = 0; j < attributeCount; j++) {
     let isCommon = true;
     for (const objIdx of objectIndices) {
@@ -57,101 +45,144 @@ function getIntent(objectIndices: number[], matrix: boolean[][], attributeCount:
   return intent;
 }
 
+function intentToKey(intent: number[]): string {
+  return intent.join(",");
+}
+
+function nextClosure(
+  current: number[],
+  attributeCount: number,
+  matrix: boolean[][],
+  objectCount: number
+): number[] | null {
+  const currentSet = new Set(current);
+  
+  for (let i = attributeCount - 1; i >= 0; i--) {
+    if (currentSet.has(i)) {
+      currentSet.delete(i);
+    } else {
+      const candidate = new Set(currentSet);
+      candidate.add(i);
+      
+      const candidateArr = Array.from(candidate).sort((a, b) => a - b);
+      const extent = getExtent(candidateArr, matrix, objectCount);
+      const closure = getIntent(extent, matrix, attributeCount);
+      
+      let isValid = true;
+      for (const attr of closure) {
+        if (attr < i && !candidate.has(attr)) {
+          isValid = false;
+          break;
+        }
+      }
+      
+      if (isValid) {
+        return closure.sort((a, b) => a - b);
+      }
+    }
+  }
+  
+  return null;
+}
+
 export function computeConcepts(data: ContextData): FormalConcept[] {
   const { objects, attributes, matrix } = data;
   const concepts: FormalConcept[] = [];
+  const seenIntents = new Set<string>();
   
-  // Naive algorithm:
-  // Since n and m are small for this demo, we can iterate all subsets of objects?
-  // No, 2^n is too big. 
-  // Better: Next Closure (Ganter) is standard but complex to implement quickly.
-  // Alternative for small datasets: Intersection of object rows.
+  const maxConcepts = 2000;
   
-  // 1. Start with the concept ({all objects}, {common attributes}) - usually the Top Concept if we define hierarchy by Intent subset
-  // Wait, standard definition: (A, B) <= (C, D) iff A subset C (and D subset B)
-  // Let's compute all possible intents by intersecting rows.
-  
-  const distinctIntents = new Set<string>();
-  
-  // Power set of rows intersection is too heavy.
-  // Let's just implement a simple FindAllConcepts using intersections.
-  
-  // Basic strategy:
-  // Every concept's intent is the intersection of some set of object rows.
-  // So we can take every single object row as a potential intent generator,
-  // plus intersections of them.
-  
-  const generatedIntents: number[][] = [];
-  
-  // Add "all attributes" (corresponding to empty extent)
-  generatedIntents.push(Array.from({ length: attributes.length }, (_, i) => i));
-  
-  // Add intent of each single object
-  for (let i = 0; i < objects.length; i++) {
-    const objectIntent = [];
-    for (let j = 0; j < attributes.length; j++) {
-      if (matrix[i][j]) objectIntent.push(j);
+  if (objects.length <= 30 && attributes.length <= 30) {
+    let current: number[] = getIntent([], matrix, attributes.length);
+    current.sort((a, b) => a - b);
+    
+    const addConcept = (intentIndices: number[]) => {
+      const key = intentToKey(intentIndices);
+      if (seenIntents.has(key)) return;
+      seenIntents.add(key);
+      
+      const extentIndices = getExtent(intentIndices, matrix, objects.length);
+      concepts.push({
+        id: 0,
+        extent: extentIndices.map(i => objects[i]),
+        intent: intentIndices.map(i => attributes[i]),
+        extentIndices,
+        intentIndices,
+        parents: [],
+        children: [],
+        level: 0,
+      });
+    };
+    
+    addConcept(current);
+    
+    let iterations = 0;
+    while (concepts.length < maxConcepts && iterations < 100000) {
+      iterations++;
+      const next = nextClosure(current, attributes.length, matrix, objects.length);
+      if (!next) break;
+      addConcept(next);
+      current = next;
     }
-    generatedIntents.push(objectIntent);
-  }
-
-  // Intersect existing intents to find new ones until stable
-  let changed = true;
-  while (changed) {
-    changed = false;
-    const len = generatedIntents.length;
-    for (let i = 0; i < len; i++) {
-      for (let j = i + 1; j < len; j++) {
-        // Intersect i and j
-        const intersection = generatedIntents[i].filter(x => generatedIntents[j].includes(x));
-        
-        // Check if this intersection is new
-        const isNew = !generatedIntents.some(existing => areEqual(existing, intersection));
-        if (isNew) {
-          generatedIntents.push(intersection);
-          changed = true;
+  } else {
+    const addConceptFromIntent = (intentIndices: number[]) => {
+      const sorted = [...intentIndices].sort((a, b) => a - b);
+      const key = intentToKey(sorted);
+      if (seenIntents.has(key)) return;
+      seenIntents.add(key);
+      
+      const extentIndices = getExtent(sorted, matrix, objects.length);
+      const closedIntent = getIntent(extentIndices, matrix, attributes.length);
+      
+      if (!areEqual(sorted, closedIntent.sort((a, b) => a - b))) return;
+      
+      concepts.push({
+        id: 0,
+        extent: extentIndices.map(i => objects[i]),
+        intent: sorted.map(i => attributes[i]),
+        extentIndices,
+        intentIndices: sorted,
+        parents: [],
+        children: [],
+        level: 0,
+      });
+    };
+    
+    const allAttrs = Array.from({ length: attributes.length }, (_, i) => i);
+    addConceptFromIntent(allAttrs);
+    
+    for (let i = 0; i < objects.length && concepts.length < maxConcepts; i++) {
+      const objectIntent: number[] = [];
+      for (let j = 0; j < attributes.length; j++) {
+        if (matrix[i][j]) objectIntent.push(j);
+      }
+      addConceptFromIntent(objectIntent);
+    }
+    
+    let changed = true;
+    let rounds = 0;
+    while (changed && concepts.length < maxConcepts && rounds < 50) {
+      changed = false;
+      rounds++;
+      const len = concepts.length;
+      for (let i = 0; i < len && concepts.length < maxConcepts; i++) {
+        for (let j = i + 1; j < len && concepts.length < maxConcepts; j++) {
+          const intersection = concepts[i].intentIndices.filter(x =>
+            concepts[j].intentIndices.includes(x)
+          );
+          const key = intentToKey(intersection.sort((a, b) => a - b));
+          if (!seenIntents.has(key)) {
+            addConceptFromIntent(intersection);
+            changed = true;
+          }
         }
       }
     }
-    // Safety break for very large lattices in demo
-    if (generatedIntents.length > 500) break; 
   }
 
-  // Now for each unique intent, find its extent to form a concept
-  generatedIntents.forEach((intentIndices, index) => {
-    const extentIndices = getExtent(intentIndices, matrix, objects.length);
-    
-    // Double check closure (optional but good for correctness)
-    const closureIntent = getIntent(extentIndices, matrix, attributes.length);
-    
-    // Only add if it's a closed set (intent should equal closureIntent)
-    if (areEqual(intentIndices, closureIntent)) {
-        // Check for duplicates before adding
-        const alreadyExists = concepts.some(c => areEqual(c.intentIndices, intentIndices));
-        if (!alreadyExists) {
-           concepts.push({
-            id: 0, // Assigned later
-            extent: extentIndices.map(i => objects[i]),
-            intent: intentIndices.map(i => attributes[i]),
-            extentIndices,
-            intentIndices,
-            parents: [],
-            children: [],
-            level: 0
-          });
-        }
-    }
-  });
-
-  // Assign IDs and Sort by extent size (Top concept has largest extent)
   concepts.sort((a, b) => b.extentIndices.length - a.extentIndices.length);
   concepts.forEach((c, i) => c.id = i);
 
-  // Build Hierarchy (Parent/Child relations)
-  // A is subconcept of B (A <= B) iff Extent(A) is subset of Extent(B)
-  // This means A is a child of B
-  // We want direct parents/children only (covering relation)
-  
   for (let i = 0; i < concepts.length; i++) {
     for (let j = 0; j < concepts.length; j++) {
       if (i === j) continue;
@@ -159,40 +190,38 @@ export function computeConcepts(data: ContextData): FormalConcept[] {
       const child = concepts[i];
       const parent = concepts[j];
       
-      // Check if child <= parent (Extent check)
+      if (child.extentIndices.length >= parent.extentIndices.length) continue;
+      
       if (isSubset(child.extentIndices, parent.extentIndices)) {
-        // It is a subconcept. Is it a direct subconcept?
-        // Check if there is any concept K such that Child < K < Parent
         let isDirect = true;
         for (let k = 0; k < concepts.length; k++) {
           if (k === i || k === j) continue;
-          const intermediate = concepts[k];
+          const mid = concepts[k];
+          if (mid.extentIndices.length <= child.extentIndices.length ||
+              mid.extentIndices.length >= parent.extentIndices.length) continue;
           
-          if (isSubset(child.extentIndices, intermediate.extentIndices) && 
-              isSubset(intermediate.extentIndices, parent.extentIndices)) {
+          if (isSubset(child.extentIndices, mid.extentIndices) && 
+              isSubset(mid.extentIndices, parent.extentIndices)) {
             isDirect = false;
             break;
           }
         }
         
         if (isDirect) {
-          child.parents.push(parent.id);
-          parent.children.push(child.id);
+          if (!child.parents.includes(parent.id)) child.parents.push(parent.id);
+          if (!parent.children.includes(child.id)) parent.children.push(child.id);
         }
       }
     }
   }
 
-  // Calculate levels (distance from top)
   const calculateLevel = (conceptId: number, currentLevel: number) => {
     const concept = concepts.find(c => c.id === conceptId);
     if (!concept) return;
     if (currentLevel > concept.level) concept.level = currentLevel;
-    
     concept.children.forEach(childId => calculateLevel(childId, currentLevel + 1));
   };
   
-  // Start from roots (concepts with no parents)
   const roots = concepts.filter(c => c.parents.length === 0);
   roots.forEach(root => calculateLevel(root.id, 0));
 

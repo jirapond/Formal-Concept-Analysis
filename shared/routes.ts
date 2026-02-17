@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { insertContextSchema, contexts, contextDataSchema } from './schema';
+import { insertContextSchema, contexts, contextDataSchema, multivalueDataSchema, scalingMethod, scalingConfigSchema } from './schema';
 
 export const errorSchemas = {
   validation: z.object({
@@ -55,6 +55,34 @@ export const api = {
       responses: {
         204: z.void(),
         404: errorSchemas.notFound,
+      },
+    },
+    upload: {
+      method: 'POST' as const,
+      path: '/api/contexts/upload' as const,
+      responses: {
+        200: z.object({
+          objects: z.array(z.string()),
+          attributes: z.array(z.string()),
+          values: z.array(z.array(z.string())),
+          isBinary: z.boolean(),
+          uniqueValuesPerAttribute: z.record(z.string(), z.array(z.string())),
+        }),
+        400: errorSchemas.validation,
+      },
+    },
+    scale: {
+      method: 'POST' as const,
+      path: '/api/contexts/scale' as const,
+      input: z.object({
+        multivalueData: multivalueDataSchema,
+        scalingConfigs: z.array(scalingConfigSchema),
+        name: z.string(),
+        description: z.string().optional(),
+      }),
+      responses: {
+        201: z.custom<typeof contexts.$inferSelect>(),
+        400: errorSchemas.validation,
       },
     },
   },
