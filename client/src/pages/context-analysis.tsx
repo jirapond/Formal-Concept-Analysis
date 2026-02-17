@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LatticeGraph } from "@/components/ui/lattice-graph";
 import { computeConcepts, computeImplications } from "@/lib/fca-algorithms";
-import { generateInsights, getCategoryLabel, type Language } from "@/lib/implication-interpreter";
+import { generateInsights, generateCategorySummaries, generateOverallSummary, getCategoryLabel, type Language } from "@/lib/implication-interpreter";
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
 import {
@@ -46,6 +46,7 @@ export default function ContextAnalysis() {
   const [insightSearch, setInsightSearch] = useState("");
   const [insightCategory, setInsightCategory] = useState<string>("all");
   const [insightStrength, setInsightStrength] = useState<string>("all");
+  const [expandedSummary, setExpandedSummary] = useState<string | null>("overall");
 
   const concepts = useMemo(() => {
     if (!context?.data) return [];
@@ -66,6 +67,16 @@ export default function ContextAnalysis() {
     const cats = new Set(insights.map(i => i.category));
     return Array.from(cats);
   }, [insights]);
+
+  const categorySummaries = useMemo(() => {
+    if (!context?.data || insights.length === 0) return [];
+    return generateCategorySummaries(insights, context.data.objects.length);
+  }, [insights, context?.data]);
+
+  const overallSummary = useMemo(() => {
+    if (!context?.data) return { summaryText: "", actions: [] };
+    return generateOverallSummary(insights, context.data.objects.length, insightLang);
+  }, [insights, context?.data, insightLang]);
 
   const filteredInsights = useMemo(() => {
     let result = insights;
@@ -463,6 +474,105 @@ export default function ContextAnalysis() {
               </div>
 
               <div className="flex-1 overflow-y-auto">
+                {insights.length > 0 && (
+                  <div className="mb-4 space-y-3" data-testid="section-summary">
+                    <Card
+                      className={`cursor-pointer transition-colors ${expandedSummary === "overall" ? "border-primary/30" : ""}`}
+                      onClick={() => setExpandedSummary(expandedSummary === "overall" ? null : "overall")}
+                      data-testid="card-summary-overall"
+                    >
+                      <CardHeader className="pb-2">
+                        <CardTitle className="text-base flex items-center gap-2 flex-wrap">
+                          <Lightbulb className="w-5 h-5 text-amber-500" />
+                          {insightLang === "th" ? "สรุปภาพรวมทั้งหมด" : "Overall Summary"}
+                          <Badge variant="secondary" className="text-xs">{insights.length} {insightLang === "th" ? "กฎ" : "rules"}</Badge>
+                          <Badge variant="outline" className="text-xs bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800">
+                            {insights.filter(i => i.strength === "strong").length} {insightLang === "th" ? "ชัดเจน" : "strong"}
+                          </Badge>
+                        </CardTitle>
+                      </CardHeader>
+                      {expandedSummary === "overall" && (
+                        <CardContent className="pt-0">
+                          <p className="text-sm text-muted-foreground leading-relaxed mb-4">
+                            {overallSummary.summaryText}
+                          </p>
+                          {overallSummary.actions.length > 0 && (
+                            <div className="space-y-2">
+                              <h4 className="text-sm font-semibold flex items-center gap-1">
+                                <TrendingUp className="w-4 h-4 text-primary" />
+                                {insightLang === "th" ? "สิ่งที่ควรทำ" : "Recommended Actions"}
+                              </h4>
+                              <ul className="space-y-1.5">
+                                {overallSummary.actions.map((action, i) => (
+                                  <li key={i} className="text-sm text-muted-foreground flex gap-2">
+                                    <span className="text-primary font-semibold shrink-0">{i + 1}.</span>
+                                    <span className="leading-relaxed">{action}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </CardContent>
+                      )}
+                    </Card>
+
+                    {categorySummaries.length > 1 && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {categorySummaries.map((cs) => (
+                          <Card
+                            key={cs.category}
+                            className={`cursor-pointer transition-colors ${expandedSummary === cs.category ? "border-primary/30" : ""}`}
+                            onClick={() => setExpandedSummary(expandedSummary === cs.category ? null : cs.category)}
+                            data-testid={`card-summary-${cs.category}`}
+                          >
+                            <CardHeader className="pb-2">
+                              <CardTitle className="text-sm flex items-center gap-2 flex-wrap">
+                                {getCategoryLabel(cs.category, insightLang)}
+                                <Badge variant="secondary" className="text-xs">{cs.ruleCount}</Badge>
+                                {cs.strongCount > 0 && (
+                                  <Badge variant="outline" className="text-xs bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800">
+                                    {cs.strongCount} {insightLang === "th" ? "ชัดเจน" : "strong"}
+                                  </Badge>
+                                )}
+                              </CardTitle>
+                              <CardDescription className="text-xs">
+                                {insightLang === "th" ? "คุณลักษณะหลัก" : "Key attributes"}: {cs.keyAttributes.slice(0, 4).join(", ")}
+                              </CardDescription>
+                            </CardHeader>
+                            {expandedSummary === cs.category && (
+                              <CardContent className="pt-0">
+                                <p className="text-sm text-muted-foreground leading-relaxed mb-3">
+                                  {insightLang === "th" ? cs.summaryTh : cs.summaryEn}
+                                </p>
+                                <div className="space-y-2">
+                                  <h4 className="text-sm font-semibold flex items-center gap-1">
+                                    <TrendingUp className="w-4 h-4 text-primary" />
+                                    {insightLang === "th" ? "สิ่งที่ควรทำ" : "Recommended Actions"}
+                                  </h4>
+                                  <ul className="space-y-1.5">
+                                    {(insightLang === "th" ? cs.actionTh : cs.actionEn).map((action, i) => (
+                                      <li key={i} className="text-sm text-muted-foreground flex gap-2">
+                                        <span className="text-primary font-semibold shrink-0">{i + 1}.</span>
+                                        <span className="leading-relaxed">{action}</span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              </CardContent>
+                            )}
+                          </Card>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="border-t pt-3">
+                      <h3 className="text-sm font-semibold text-muted-foreground mb-2">
+                        {insightLang === "th" ? "รายละเอียดแต่ละกฎ" : "Individual Rule Details"}
+                      </h3>
+                    </div>
+                  </div>
+                )}
+
                 {filteredInsights.length === 0 ? (
                   <div className="flex flex-col items-center justify-center h-48 text-muted-foreground">
                     <Lightbulb className="w-10 h-10 mb-2 opacity-20" />

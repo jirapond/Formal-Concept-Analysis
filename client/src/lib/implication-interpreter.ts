@@ -138,6 +138,215 @@ export function getCategoryLabel(category: string, lang: Language): string {
   return categoryLabels[category]?.[lang] || categoryLabels["general"][lang];
 }
 
+export interface CategorySummary {
+  category: string;
+  ruleCount: number;
+  strongCount: number;
+  moderateCount: number;
+  weakCount: number;
+  avgSupportRatio: number;
+  keyAttributes: string[];
+  topRules: InsightCard[];
+  summaryEn: string;
+  summaryTh: string;
+  actionEn: string[];
+  actionTh: string[];
+}
+
+function extractKeyAttributes(cards: InsightCard[]): string[] {
+  const freq: Record<string, number> = {};
+  for (const c of cards) {
+    for (const attr of [...c.premise, ...c.conclusion]) {
+      const parsed = parseAttribute(attr);
+      const base = parsed.base.replace(/_/g, " ");
+      freq[base] = (freq[base] || 0) + 1;
+    }
+  }
+  return Object.entries(freq)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([k]) => k);
+}
+
+function generateActionItems(cards: InsightCard[], category: string, lang: Language): string[] {
+  const actions: string[] = [];
+  const strong = cards.filter(c => c.strength === "strong");
+  const topRules = (strong.length > 0 ? strong : cards).slice(0, 5);
+
+  const premiseAttrs = new Set<string>();
+  const conclusionAttrs = new Set<string>();
+  for (const r of topRules) {
+    for (const p of r.premise) {
+      premiseAttrs.add(parseAttribute(p).base.replace(/_/g, " "));
+    }
+    for (const c of r.conclusion) {
+      conclusionAttrs.add(parseAttribute(c).base.replace(/_/g, " "));
+    }
+  }
+
+  const premiseList = Array.from(premiseAttrs).slice(0, 4);
+  const conclusionList = Array.from(conclusionAttrs).slice(0, 4);
+
+  if (premiseList.length > 0 && conclusionList.length > 0) {
+    if (lang === "en") {
+      actions.push(
+        `Focus on monitoring "${premiseList.join('", "')}" as key driving factors - they reliably predict "${conclusionList.join('", "')}".`
+      );
+      actions.push(
+        `Use the relationship between these attributes to build predictive models or decision criteria.`
+      );
+    } else {
+      actions.push(
+        `ให้ความสำคัญกับการติดตาม "${premiseList.join('", "')}" เนื่องจากเป็นปัจจัยหลักที่สามารถทำนาย "${conclusionList.join('", "')}" ได้อย่างน่าเชื่อถือ`
+      );
+      actions.push(
+        `ใช้ความสัมพันธ์ระหว่างคุณลักษณะเหล่านี้เพื่อสร้างแบบจำลองเชิงพยากรณ์หรือเกณฑ์การตัดสินใจ`
+      );
+    }
+  }
+
+  const avgPct = (cards.reduce((s, c) => s + c.supportRatio, 0) / cards.length * 100).toFixed(1);
+  if (lang === "en") {
+    actions.push(
+      `These ${cards.length} rules cover an average of ${avgPct}% of all objects - ${Number(avgPct) >= 20 ? "a significant portion worth strategic attention" : "a subset that may warrant targeted investigation"}.`
+    );
+    if (strong.length > 0) {
+      actions.push(
+        `Prioritize the ${strong.length} strong pattern(s) for immediate application, as they have the highest reliability.`
+      );
+    }
+  } else {
+    actions.push(
+      `กฎทั้ง ${cards.length} ข้อนี้ครอบคลุมเฉลี่ย ${avgPct}% ของวัตถุทั้งหมด - ${Number(avgPct) >= 20 ? "เป็นสัดส่วนที่มีนัยสำคัญควรให้ความสนใจเชิงกลยุทธ์" : "เป็นกลุ่มย่อยที่ควรศึกษาเพิ่มเติมเฉพาะกลุ่ม"}`
+    );
+    if (strong.length > 0) {
+      actions.push(
+        `ให้ความสำคัญกับ ${strong.length} รูปแบบที่ชัดเจนก่อน เนื่องจากมีความน่าเชื่อถือสูงสุดและสามารถนำไปใช้ได้ทันที`
+      );
+    }
+  }
+
+  return actions;
+}
+
+function generateSummaryText(
+  cards: InsightCard[],
+  category: string,
+  totalObjects: number,
+  lang: Language
+): string {
+  const strongCount = cards.filter(c => c.strength === "strong").length;
+  const modCount = cards.filter(c => c.strength === "moderate").length;
+  const weakCount = cards.filter(c => c.strength === "weak").length;
+  const keyAttrs = extractKeyAttributes(cards);
+  const catLabel = getCategoryLabel(category, lang);
+
+  if (lang === "en") {
+    let s = `In the "${catLabel}" category, ${cards.length} implication rules were discovered from ${totalObjects} objects. `;
+    if (strongCount > 0) {
+      s += `${strongCount} rule(s) show strong patterns (covering 30%+ of objects). `;
+    }
+    if (modCount > 0) {
+      s += `${modCount} rule(s) show moderate patterns. `;
+    }
+    if (weakCount > 0) {
+      s += `${weakCount} rule(s) show weaker patterns. `;
+    }
+    s += `The most frequently involved attributes are: ${keyAttrs.join(", ")}. `;
+    s += `These rules reveal that certain attribute combinations always co-occur, which can guide decision-making and resource allocation.`;
+    return s;
+  } else {
+    let s = `ในหมวดหมู่ "${catLabel}" พบกฎนัยสำคัญทั้งหมด ${cards.length} ข้อจาก ${totalObjects} วัตถุ `;
+    if (strongCount > 0) {
+      s += `มี ${strongCount} ข้อที่เป็นรูปแบบชัดเจน (ครอบคลุมมากกว่า 30% ของวัตถุ) `;
+    }
+    if (modCount > 0) {
+      s += `${modCount} ข้อเป็นรูปแบบปานกลาง `;
+    }
+    if (weakCount > 0) {
+      s += `${weakCount} ข้อเป็นรูปแบบเล็กน้อย `;
+    }
+    s += `คุณลักษณะที่เกี่ยวข้องบ่อยที่สุดคือ: ${keyAttrs.join(", ")} `;
+    s += `กฎเหล่านี้แสดงให้เห็นว่าคุณลักษณะบางอย่างเกิดขึ้นร่วมกันเสมอ ซึ่งสามารถใช้เป็นแนวทางในการตัดสินใจและจัดสรรทรัพยากร`;
+    return s;
+  }
+}
+
+export function generateOverallSummary(
+  insights: InsightCard[],
+  totalObjects: number,
+  lang: Language
+): { summaryText: string; actions: string[] } {
+  if (insights.length === 0) {
+    return {
+      summaryText: lang === "en"
+        ? "No implication rules were found in this context."
+        : "ไม่พบกฎนัยสำคัญในข้อมูลชุดนี้",
+      actions: [],
+    };
+  }
+
+  const strongCount = insights.filter(c => c.strength === "strong").length;
+  const modCount = insights.filter(c => c.strength === "moderate").length;
+  const weakCount = insights.filter(c => c.strength === "weak").length;
+  const categories = Array.from(new Set(insights.map(i => i.category)));
+  const keyAttrs = extractKeyAttributes(insights);
+
+  let summaryText: string;
+  if (lang === "en") {
+    summaryText = `Overall, ${insights.length} implication rules were discovered across ${categories.length} category(ies) from ${totalObjects} objects. `;
+    summaryText += `Strength breakdown: ${strongCount} strong, ${modCount} moderate, ${weakCount} weak. `;
+    summaryText += `Key attributes driving these patterns: ${keyAttrs.join(", ")}. `;
+    summaryText += `These rules mean that when certain attributes are present, other attributes are guaranteed to also be present — this knowledge can be used for prediction, quality assurance, and strategic planning.`;
+  } else {
+    summaryText = `โดยรวมพบกฎนัยสำคัญทั้งหมด ${insights.length} ข้อ จาก ${categories.length} หมวดหมู่ ใน ${totalObjects} วัตถุ `;
+    summaryText += `แบ่งตามระดับความชัดเจน: ชัดเจน ${strongCount} ข้อ, ปานกลาง ${modCount} ข้อ, เล็กน้อย ${weakCount} ข้อ `;
+    summaryText += `คุณลักษณะหลักที่ขับเคลื่อนรูปแบบเหล่านี้: ${keyAttrs.join(", ")} `;
+    summaryText += `กฎเหล่านี้หมายความว่าเมื่อมีคุณลักษณะบางอย่างเกิดขึ้น คุณลักษณะอื่นจะเกิดขึ้นร่วมด้วยเสมอ — ความรู้นี้สามารถนำไปใช้ในการพยากรณ์ การควบคุมคุณภาพ และการวางแผนเชิงกลยุทธ์`;
+  }
+
+  const actions = generateActionItems(insights, "all", lang);
+
+  return { summaryText, actions };
+}
+
+export function generateCategorySummaries(
+  insights: InsightCard[],
+  totalObjects: number
+): CategorySummary[] {
+  const grouped: Record<string, InsightCard[]> = {};
+  for (const insight of insights) {
+    if (!grouped[insight.category]) grouped[insight.category] = [];
+    grouped[insight.category].push(insight);
+  }
+
+  return Object.entries(grouped)
+    .map(([category, cards]) => {
+      const strongCount = cards.filter(c => c.strength === "strong").length;
+      const moderateCount = cards.filter(c => c.strength === "moderate").length;
+      const weakCount = cards.filter(c => c.strength === "weak").length;
+      const avgSupportRatio = cards.reduce((s, c) => s + c.supportRatio, 0) / cards.length;
+      const keyAttributes = extractKeyAttributes(cards);
+      const topRules = cards.slice(0, 3);
+
+      return {
+        category,
+        ruleCount: cards.length,
+        strongCount,
+        moderateCount,
+        weakCount,
+        avgSupportRatio,
+        keyAttributes,
+        topRules,
+        summaryEn: generateSummaryText(cards, category, totalObjects, "en"),
+        summaryTh: generateSummaryText(cards, category, totalObjects, "th"),
+        actionEn: generateActionItems(cards, category, "en"),
+        actionTh: generateActionItems(cards, category, "th"),
+      };
+    })
+    .sort((a, b) => b.strongCount - a.strongCount || b.ruleCount - a.ruleCount);
+}
+
 export function generateInsights(
   implications: Implication[],
   totalObjects: number
