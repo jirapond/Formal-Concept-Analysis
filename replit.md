@@ -4,8 +4,11 @@
 An interactive web application for Formal Concept Analysis (FCA). Users can create, edit, and analyze formal contexts with concept lattice visualization.
 
 ## Recent Changes
+- 2026-02-17: Added range-based (binning) scaling for numeric attributes with many unique values
+- 2026-02-17: Auto-detect numeric attrs >10 unique values, default to range scaling
+- 2026-02-17: Increased JSON body limit to 10MB for large datasets
 - 2026-02-17: Added Excel/CSV import with multivalue data support
-- 2026-02-17: Added conceptual scaling (nominal, ordinal, dichotomic, interordinal)
+- 2026-02-17: Added conceptual scaling (nominal, ordinal, dichotomic, interordinal, range)
 - 2026-02-17: Optimized FCA algorithm (Next Closure) for large datasets (up to 2000 concepts)
 - 2026-02-17: Initial project setup with dashboard, matrix editor, and lattice visualization
 
