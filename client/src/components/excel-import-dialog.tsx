@@ -90,10 +90,17 @@ export function ExcelImportDialog({ open, onOpenChange }: ExcelImportDialogProps
       const defaultConfigs: ScalingConfig[] = result.attributes.map(attr => {
         const vals = result.uniqueValuesPerAttribute[attr] || [];
         const allNumeric = vals.every(v => !isNaN(Number(v)) && v !== "");
-        return {
-          attribute: attr,
-          method: (result.isBinary ? "nominal" : allNumeric ? "ordinal" : "nominal") as ScalingMethod,
-        };
+        let method: ScalingMethod = "nominal";
+        let bins: number | undefined;
+        if (!result.isBinary && allNumeric) {
+          if (vals.length > 10) {
+            method = "range";
+            bins = Math.min(Math.max(3, Math.ceil(Math.sqrt(vals.length))), 10);
+          } else {
+            method = "ordinal";
+          }
+        }
+        return { attribute: attr, method, bins };
       });
       setScalingConfigs(defaultConfigs);
 
@@ -119,7 +126,13 @@ export function ExcelImportDialog({ open, onOpenChange }: ExcelImportDialogProps
 
   const updateScalingMethod = (attribute: string, method: ScalingMethod) => {
     setScalingConfigs(prev =>
-      prev.map(c => c.attribute === attribute ? { ...c, method } : c)
+      prev.map(c => c.attribute === attribute ? { ...c, method, bins: method === "range" ? (c.bins || 5) : undefined } : c)
+    );
+  };
+
+  const updateBinCount = (attribute: string, bins: number) => {
+    setScalingConfigs(prev =>
+      prev.map(c => c.attribute === attribute ? { ...c, bins } : c)
     );
   };
 
@@ -303,9 +316,29 @@ export function ExcelImportDialog({ open, onOpenChange }: ExcelImportDialogProps
 
         {step === "scaling" && parseResult && (
           <div className="space-y-4">
-            <p className="text-sm text-muted-foreground">
-              Each attribute needs a scaling method to convert its values into binary form for concept analysis.
-            </p>
+            {(() => {
+              let totalAttrs = 0;
+              for (const attr of parseResult.attributes) {
+                const config = scalingConfigs.find(c => c.attribute === attr);
+                const vals = parseResult.uniqueValuesPerAttribute[attr] || [];
+                const m = config?.method || "nominal";
+                if (m === "range") totalAttrs += (config?.bins || 5);
+                else if (m === "dichotomic" && vals.length === 2) totalAttrs += 1;
+                else if (m === "ordinal") totalAttrs += vals.length;
+                else if (m === "interordinal") totalAttrs += vals.length * 2;
+                else totalAttrs += vals.length;
+              }
+              return (
+                <div className="flex items-center justify-between">
+                  <p className="text-sm text-muted-foreground">
+                    Choose how to convert multivalue attributes into binary form.
+                  </p>
+                  <Badge variant={totalAttrs > 100 ? "destructive" : "secondary"} data-testid="badge-total-attrs">
+                    {totalAttrs} binary attributes
+                  </Badge>
+                </div>
+              );
+            })()}
             <div className="space-y-2 max-h-[400px] overflow-y-auto">
               {parseResult.attributes.map((attr, i) => {
                 const config = scalingConfigs.find(c => c.attribute === attr);
@@ -325,6 +358,11 @@ export function ExcelImportDialog({ open, onOpenChange }: ExcelImportDialogProps
                             {allNumeric && (
                               <Badge variant="secondary" className="text-xs shrink-0">numeric</Badge>
                             )}
+                            {vals.length > 20 && config?.method !== "range" && config?.method !== "dichotomic" && (
+                              <Badge variant="destructive" className="text-xs shrink-0">
+                                {config?.method === "interordinal" ? vals.length * 2 : vals.length} cols
+                              </Badge>
+                            )}
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
@@ -338,10 +376,25 @@ export function ExcelImportDialog({ open, onOpenChange }: ExcelImportDialogProps
                             <SelectContent>
                               <SelectItem value="nominal">Nominal</SelectItem>
                               <SelectItem value="dichotomic">Dichotomic</SelectItem>
+                              {allNumeric && <SelectItem value="range">Range (Bins)</SelectItem>}
                               {allNumeric && <SelectItem value="ordinal">Ordinal</SelectItem>}
                               {allNumeric && <SelectItem value="interordinal">Interordinal</SelectItem>}
                             </SelectContent>
                           </Select>
+                          {config?.method === "range" && (
+                            <Input
+                              type="number"
+                              min={2}
+                              max={50}
+                              value={config.bins || 5}
+                              onChange={(e) => {
+                                const val = parseInt(e.target.value);
+                                if (!isNaN(val)) updateBinCount(attr, Math.max(2, Math.min(50, val)));
+                              }}
+                              className="w-[70px]"
+                              data-testid={`input-bins-${i}`}
+                            />
+                          )}
                           <CollapsibleTrigger asChild>
                             <Button variant="ghost" size="icon" data-testid={`button-expand-attr-${i}`}>
                               <ChevronDown className="w-4 h-4" />
@@ -363,8 +416,9 @@ export function ExcelImportDialog({ open, onOpenChange }: ExcelImportDialogProps
                           {config?.method === "dichotomic" && vals.length === 2 
                             ? `Creates 1 binary attribute for the second value (${attr}=${vals[1]}).`
                             : config?.method === "dichotomic" && `Creates ${vals.length} binary attributes (same as nominal for >2 values).`}
-                          {config?.method === "ordinal" && `Creates ${vals.length} binary attributes with >= thresholds (${attr}>=n).`}
-                          {config?.method === "interordinal" && `Creates ${vals.length * 2} binary attributes with >= and <= thresholds.`}
+                          {config?.method === "range" && `Creates ${config.bins || 5} binary attributes by dividing the range into equal-width bins.`}
+                          {config?.method === "ordinal" && `Creates ${vals.length} binary attributes with >= thresholds (${attr}>=n). ${vals.length > 20 ? "Warning: many unique values will create many attributes!" : ""}`}
+                          {config?.method === "interordinal" && `Creates ${vals.length * 2} binary attributes with >= and <= thresholds. ${vals.length > 20 ? "Warning: many unique values will create many attributes!" : ""}`}
                         </p>
                       </CollapsibleContent>
                     </div>

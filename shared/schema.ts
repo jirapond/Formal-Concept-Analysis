@@ -18,13 +18,14 @@ export const multivalueDataSchema = z.object({
 
 export type MultivalueData = z.infer<typeof multivalueDataSchema>;
 
-export const scalingMethod = z.enum(["nominal", "ordinal", "dichotomic", "interordinal"]);
+export const scalingMethod = z.enum(["nominal", "ordinal", "dichotomic", "interordinal", "range"]);
 export type ScalingMethod = z.infer<typeof scalingMethod>;
 
 export const scalingConfigSchema = z.object({
   attribute: z.string(),
   method: scalingMethod,
   thresholds: z.array(z.number()).optional(),
+  bins: z.number().min(2).max(50).optional(),
 });
 export type ScalingConfig = z.infer<typeof scalingConfigSchema>;
 

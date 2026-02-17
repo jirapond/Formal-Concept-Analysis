@@ -107,6 +107,40 @@ function applyScaling(
           });
         }
       }
+    } else if (method === "range" && allNumeric) {
+      const numVals = sortedVals.map(Number).sort((a, b) => a - b);
+      const minVal = numVals[0];
+      const maxVal = numVals[numVals.length - 1];
+      const binCount = config?.bins || 5;
+
+      if (minVal === maxVal) {
+        newAttributes.push(`${attr}=${minVal}`);
+        columnMappings.push({
+          attrIndex: j,
+          matchFn: () => true,
+        });
+      } else {
+        const binWidth = (maxVal - minVal) / binCount;
+        for (let b = 0; b < binCount; b++) {
+          const lo = minVal + b * binWidth;
+          const hi = b === binCount - 1 ? maxVal : minVal + (b + 1) * binWidth;
+          const loLabel = Number.isInteger(lo) ? lo.toString() : lo.toFixed(1);
+          const hiLabel = Number.isInteger(hi) ? hi.toString() : hi.toFixed(1);
+          const label = `${attr}:[${loLabel}-${hiLabel}]`;
+          newAttributes.push(label);
+          const capturedLo = lo;
+          const capturedHi = hi;
+          const isLast = b === binCount - 1;
+          columnMappings.push({
+            attrIndex: j,
+            matchFn: (v) => {
+              if (v === "") return false;
+              const n = Number(v);
+              return isLast ? (n >= capturedLo && n <= capturedHi) : (n >= capturedLo && n < capturedHi);
+            },
+          });
+        }
+      }
     } else if (method === "ordinal" && allNumeric) {
       const numVals = sortedVals.map(Number).sort((a, b) => a - b);
       for (const threshold of numVals) {
