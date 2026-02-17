@@ -1,11 +1,12 @@
 import { useRoute } from "wouter";
-import { ArrowLeft, Loader2, Table as TableIcon, Info, Search, ArrowRight, Filter } from "lucide-react";
+import { ArrowLeft, Loader2, Table as TableIcon, Info, Search, ArrowRight, Filter, Lightbulb, TrendingUp } from "lucide-react";
 import { useContext } from "@/hooks/use-contexts";
 import { LayoutShell } from "@/components/layout-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LatticeGraph } from "@/components/ui/lattice-graph";
 import { computeConcepts, computeImplications } from "@/lib/fca-algorithms";
+import { generateInsights, getCategoryLabel, type Language } from "@/lib/implication-interpreter";
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
 import {
@@ -41,6 +42,10 @@ export default function ContextAnalysis() {
   const [selectedConcept, setSelectedConcept] = useState<FormalConcept | null>(null);
   const [ruleSearch, setRuleSearch] = useState("");
   const [ruleFilter, setRuleFilter] = useState<"all" | "single" | "pair">("all");
+  const [insightLang, setInsightLang] = useState<Language>("th");
+  const [insightSearch, setInsightSearch] = useState("");
+  const [insightCategory, setInsightCategory] = useState<string>("all");
+  const [insightStrength, setInsightStrength] = useState<string>("all");
 
   const concepts = useMemo(() => {
     if (!context?.data) return [];
@@ -51,6 +56,41 @@ export default function ContextAnalysis() {
     if (!context?.data) return [];
     return computeImplications(context.data);
   }, [context?.data]);
+
+  const insights = useMemo(() => {
+    if (!context?.data || implications.length === 0) return [];
+    return generateInsights(implications, context.data.objects.length);
+  }, [implications, context?.data]);
+
+  const insightCategories = useMemo(() => {
+    const cats = new Set(insights.map(i => i.category));
+    return Array.from(cats);
+  }, [insights]);
+
+  const filteredInsights = useMemo(() => {
+    let result = insights;
+
+    if (insightCategory !== "all") {
+      result = result.filter(i => i.category === insightCategory);
+    }
+
+    if (insightStrength !== "all") {
+      result = result.filter(i => i.strength === insightStrength);
+    }
+
+    if (insightSearch.trim()) {
+      const q = insightSearch.toLowerCase().trim();
+      result = result.filter(i => {
+        const title = insightLang === "en" ? i.titleEn : i.titleTh;
+        const desc = insightLang === "en" ? i.descriptionEn : i.descriptionTh;
+        return title.toLowerCase().includes(q) || desc.toLowerCase().includes(q) ||
+          i.premise.some(p => p.toLowerCase().includes(q)) ||
+          i.conclusion.some(c => c.toLowerCase().includes(q));
+      });
+    }
+
+    return result;
+  }, [insights, insightCategory, insightStrength, insightSearch, insightLang]);
 
   const filteredImplications = useMemo(() => {
     let result = implications;
@@ -128,6 +168,10 @@ export default function ContextAnalysis() {
             <TabsTrigger value="lattice" data-testid="tab-lattice">Concept Lattice</TabsTrigger>
             <TabsTrigger value="implications" data-testid="tab-implications">
               Implication Rules ({implications.length})
+            </TabsTrigger>
+            <TabsTrigger value="insights" data-testid="tab-insights">
+              <Lightbulb className="w-4 h-4 mr-1" />
+              {insightLang === "th" ? "คำแนะนำ" : "Insights"} ({insights.length})
             </TabsTrigger>
           </TabsList>
 
@@ -348,6 +392,150 @@ export default function ContextAnalysis() {
                 {filteredImplications.length > 500 && (
                   <div className="p-3 text-center text-sm text-muted-foreground border-t">
                     Showing first 500 of {filteredImplications.length} rules. Use the search to narrow results.
+                  </div>
+                )}
+              </div>
+            </div>
+          </TabsContent>
+
+          <TabsContent value="insights" className="flex-1 min-h-0 mt-4">
+            <div className="h-full flex flex-col gap-4">
+              <div className="flex items-center gap-3 flex-wrap shrink-0">
+                <div className="flex items-center gap-1 border rounded-md p-0.5" data-testid="toggle-insight-lang">
+                  <Button
+                    variant={insightLang === "th" ? "default" : "ghost"}
+                    size="sm"
+                    onClick={() => setInsightLang("th")}
+                    data-testid="button-lang-th"
+                  >
+                    TH ไทย
+                  </Button>
+                  <Button
+                    variant={insightLang === "en" ? "default" : "ghost"}
+                    size="sm"
+                    onClick={() => setInsightLang("en")}
+                    data-testid="button-lang-en"
+                  >
+                    EN English
+                  </Button>
+                </div>
+
+                <div className="relative flex-1 min-w-[200px] max-w-md">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                  <Input
+                    placeholder={insightLang === "th" ? "ค้นหาคำแนะนำ..." : "Search insights..."}
+                    value={insightSearch}
+                    onChange={(e) => setInsightSearch(e.target.value)}
+                    className="pl-9"
+                    data-testid="input-insight-search"
+                  />
+                </div>
+
+                <Select value={insightCategory} onValueChange={setInsightCategory}>
+                  <SelectTrigger className="w-[200px]" data-testid="select-insight-category">
+                    <Filter className="w-4 h-4 mr-2" />
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">{insightLang === "th" ? "ทุกหมวดหมู่" : "All Categories"}</SelectItem>
+                    {insightCategories.map(cat => (
+                      <SelectItem key={cat} value={cat}>{getCategoryLabel(cat, insightLang)}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+
+                <Select value={insightStrength} onValueChange={setInsightStrength}>
+                  <SelectTrigger className="w-[180px]" data-testid="select-insight-strength">
+                    <TrendingUp className="w-4 h-4 mr-2" />
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">{insightLang === "th" ? "ทุกระดับ" : "All Strengths"}</SelectItem>
+                    <SelectItem value="strong">{insightLang === "th" ? "ชัดเจน" : "Strong"}</SelectItem>
+                    <SelectItem value="moderate">{insightLang === "th" ? "ปานกลาง" : "Moderate"}</SelectItem>
+                    <SelectItem value="weak">{insightLang === "th" ? "เล็กน้อย" : "Weak"}</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                <Badge variant="secondary" data-testid="badge-insight-count">
+                  {filteredInsights.length} / {insights.length} {insightLang === "th" ? "รายการ" : "insights"}
+                </Badge>
+              </div>
+
+              <div className="flex-1 overflow-y-auto">
+                {filteredInsights.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center h-48 text-muted-foreground">
+                    <Lightbulb className="w-10 h-10 mb-2 opacity-20" />
+                    <p className="text-sm">
+                      {insights.length === 0
+                        ? (insightLang === "th" ? "ไม่พบคำแนะนำจากข้อมูลนี้" : "No insights found for this context.")
+                        : (insightLang === "th" ? "ไม่มีคำแนะนำที่ตรงกับการค้นหา" : "No insights match your filters.")}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {filteredInsights.slice(0, 200).map((insight) => (
+                      <Card key={insight.id} className="flex flex-col" data-testid={`card-insight-${insight.id}`}>
+                        <CardHeader className="pb-2">
+                          <div className="flex items-start justify-between gap-2 flex-wrap">
+                            <Badge
+                              variant="outline"
+                              className={
+                                insight.strength === "strong"
+                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800"
+                                  : insight.strength === "moderate"
+                                  ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800"
+                                  : "bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-700"
+                              }
+                            >
+                              {insight.strength === "strong"
+                                ? (insightLang === "th" ? "ชัดเจน" : "Strong")
+                                : insight.strength === "moderate"
+                                ? (insightLang === "th" ? "ปานกลาง" : "Moderate")
+                                : (insightLang === "th" ? "เล็กน้อย" : "Weak")}
+                            </Badge>
+                            <Badge variant="secondary" className="text-xs">
+                              {getCategoryLabel(insight.category, insightLang)}
+                            </Badge>
+                          </div>
+                          <CardTitle className="text-sm mt-2 leading-relaxed">
+                            <Lightbulb className="w-4 h-4 inline mr-1 text-amber-500" />
+                            {insightLang === "th" ? insight.titleTh : insight.titleEn}
+                          </CardTitle>
+                        </CardHeader>
+                        <CardContent className="flex-1 pt-0">
+                          <p className="text-sm text-muted-foreground leading-relaxed mb-3">
+                            {insightLang === "th" ? insight.descriptionTh : insight.descriptionEn}
+                          </p>
+                          <div className="flex items-center gap-3 text-xs text-muted-foreground border-t pt-2">
+                            <span className="flex items-center gap-1">
+                              <TrendingUp className="w-3 h-3" />
+                              {insightLang === "th" ? "สนับสนุน" : "Support"}: {insight.support}/{insight.totalObjects} ({(insight.supportRatio * 100).toFixed(1)}%)
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-1 mt-2">
+                            {insight.premise.map((p, i) => (
+                              <Badge key={`p-${i}`} variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800 text-xs">
+                                {p}
+                              </Badge>
+                            ))}
+                            <ArrowRight className="w-3 h-3 text-muted-foreground self-center mx-0.5" />
+                            {insight.conclusion.map((c, i) => (
+                              <Badge key={`c-${i}`} variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800 text-xs">
+                                {c}
+                              </Badge>
+                            ))}
+                          </div>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                )}
+                {filteredInsights.length > 200 && (
+                  <div className="p-3 text-center text-sm text-muted-foreground mt-3">
+                    {insightLang === "th"
+                      ? `แสดง 200 จาก ${filteredInsights.length} รายการ ใช้การค้นหาเพื่อจำกัดผลลัพธ์`
+                      : `Showing first 200 of ${filteredInsights.length} insights. Use filters to narrow results.`}
                   </div>
                 )}
               </div>

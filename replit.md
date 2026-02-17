@@ -4,6 +4,8 @@
 An interactive web application for Formal Concept Analysis (FCA). Users can create, edit, and analyze formal contexts with concept lattice visualization.
 
 ## Recent Changes
+- 2026-02-17: Added bilingual insights/recommendations system (Thai/English) for implication rule interpretation
+- 2026-02-17: Added Green Consumption Behavior 2024 sample dataset (100 users, 14 attributes)
 - 2026-02-17: Added implication rules computation and display with search/filter on analysis page
 - 2026-02-17: Added range-based (binning) scaling for numeric attributes with many unique values
 - 2026-02-17: Auto-detect numeric attrs >10 unique values, default to range scaling
@@ -28,6 +30,8 @@ An interactive web application for Formal Concept Analysis (FCA). Users can crea
 - `client/src/components/excel-import-dialog.tsx` - Excel import wizard
 - `client/src/components/matrix-editor.tsx` - Binary matrix editor
 - `client/src/components/ui/lattice-graph.tsx` - Lattice visualization
+- `client/src/lib/implication-interpreter.ts` - Bilingual insight generator from implications
+- `server/data/Green_Consumption_Behavior_2024.csv` - Sample dataset
 
 ### API Endpoints
 - `GET /api/contexts` - List all contexts
